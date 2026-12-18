@@ -1,0 +1,5 @@
+run hdfs : 
+
+run Zookeeper : bin/zookeeper-server-start.sh config/zookeeper.properties
+
+run kafka broker : bin/kafka-server-start.sh config/server.properties

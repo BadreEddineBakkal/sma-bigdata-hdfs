@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SYSTEM MULTI-AGENTES  - Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        :root {
+            --bg: #0f172a;       
+            --card: #1e293b;     
+            --border: #334155;   
+            --text: #f8fafc;    
+            --text-muted: #cbd5e1;
+        }
+
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 30px; }
+        
+        .admin-bar { 
+            background: var(--card); padding: 15px 25px; border-radius: 10px; border: 1px solid var(--border); 
+            margin-bottom: 20px; display: flex; gap: 15px; align-items: center; max-width: 1400px; margin-left: auto; margin-right: auto;
+        }
+        .input-field { background: var(--bg); border: 1px solid var(--border); color: white; padding: 8px 12px; border-radius: 6px; outline: none; font-size: 13px;}
+        .btn-main { background: #334155; color: white; border: 1px solid #475569; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; transition: 0.2s; }
+        .btn-main:hover { background: #475569; }
+
+        .container { display: grid; grid-template-columns: 1fr 1.5fr; gap: 20px; max-width: 1400px; margin: auto; }
+        
+        .panel { 
+            background: var(--card); padding: 24px; border-radius: 10px; 
+            border: 1px solid var(--border); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+
+        h3 { font-size: 14px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 0; margin-bottom: 20px; display: flex; align-items: center; gap: 8px;}
+
+        .file-row { display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--border); }
+        .file-row:last-of-type { border-bottom: none; margin-bottom: 15px; }
+        .file-info strong { font-size: 15px; display: block; margin-bottom: 4px;}
+        .file-info small { color: var(--text-muted); font-size: 12px;}
+        
+        .badge { font-size: 11px; padding: 6px 12px; border-radius: 4px; font-weight: 600; border: 1px solid transparent; display: flex; align-items: center; gap: 5px;}
+        .hot-bg { background: rgba(239, 68, 68, 0.1); color: #fca5a5; border-color: rgba(239, 68, 68, 0.2); }
+        .cold-bg { background: rgba(14, 165, 233, 0.1); color: #7dd3fc; border-color: rgba(14, 165, 233, 0.2); }
+        .normal-bg { background: rgba(71, 85, 105, 0.2); color: #cbd5e1; border-color: rgba(71, 85, 105, 0.3); }
+
+        select { background: #ffffff; color: #000000; padding: 6px; border-radius: 4px; width: 100%; font-weight: 600; font-size: 13px; outline: none;}
+
+        #datanodes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 15px; }
+        .node-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 15px 10px; text-align: center; min-height: 110px; display: flex; flex-direction: column; align-items: center;}
+        .node-box b { font-size: 14px; margin-bottom: 12px; display: block; color: var(--text); }
+        .file-tag { background: #334155; color: #cbd5e1; font-size: 10px; padding: 4px 6px; margin-bottom: 6px; border-radius: 4px; display: block; width: 95%; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+    <div class="admin-bar">
+        <div style="color: #94a3b8; font-weight: 600; font-size: 13px;">⚙️ ADMINISTRATION :</div>
+        <input type="number" id="node-input" class="input-field" value="12" min="3" max="50" style="width: 70px;" title="Nombre de DataNodes">
+        <button class="btn-main" onclick="updateClusterSize()">Mettre à jour l'Infrastructure</button>
+        
+        <div style="border-left: 1px solid #334155; height: 20px; margin: 0 10px;"></div>
+        
+        <input type="text" id="file-input" class="input-field" placeholder="nouveau_fichier.csv" style="width: 200px;">
+        <button class="btn-main" onclick="createNewFile()">+ Injecter</button>
+    </div>
+
+    <div class="container">
+        <div class="panel">
+            <h3>🎛️ MONITEUR DE TRAFIC HDFS (AUTOMATIQUE)</h3>
+            <div id="controls-container"></div>
+            
+            <hr style="border-color: var(--border); margin: 25px 0;">
+            
+            <h3>📊 GRAPHE DYNAMIQUE</h3>
+            <select id="graph-selector" style="margin-bottom: 15px;"></select>
+            <canvas id="trafficChart" height="220"></canvas>
+        </div>
+
+        <div class="panel">
+            <h3>🖥️ VISUALISATION DE L'INFRASTRUCTURE HDFS (<span id="node-count">12</span> DATANODES EN LIGNE)</h3>
+            <div id="datanodes-grid"></div>
+        </div>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('trafficChart').getContext('2d');
+        const trafficChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: [
+                { label: 'Requêtes/sec', borderColor: '#ef4444', backgroundColor: '#ef4444', data: [], yAxisID: 'y', tension: 0.1, borderWidth: 2, pointRadius: 3 },
+                { label: 'Facteur de Réplication', backgroundColor: 'rgba(56, 189, 248, 0.2)', data: [], yAxisID: 'y1', type: 'bar' }
+            ]},
+            options: {
+                responsive: true, animation: { duration: 0 },
+                scales: { 
+                    y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#64748b' } },
+                    y1: { display: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#64748b', stepSize: 1, min: 0, max: 8 } },
+                    x: { grid: { display: false }, ticks: { color: '#64748b' } }
+                },
+                plugins: { legend: { labels: { color: '#94a3b8', font: {size: 11} } } }
+            }
+        });
+
+        function updateClusterSize() {
+            const num = document.getElementById('node-input').value;
+            fetch('/api/update_nodes', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({num_nodes: num}) })
+            .then(() => updateDashboard());
+        }
+
+        function createNewFile() {
+            let nom = document.getElementById('file-input').value.trim();
+            if(!nom) return;
+            
+            nom = nom.replace(/^\/+/, ''); 
+            nom = '/data/' + nom;
+            
+            fetch('/api/add_file', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({nom_fichier: nom}) })
+            .then(() => { document.getElementById('file-input').value = ''; updateDashboard(); });
+        }
+
+        function updateDashboard() {
+            fetch('/api/state').then(res => res.json()).then(data => {
+                const hdfs = data.hdfs;
+                const numNodes = data.config.num_nodes || 12;
+                
+                document.getElementById('node-count').innerText = numNodes;
+                document.getElementById('node-input').value = numNodes; // Sync l'input
+                
+                let controlsHtml = '', selectorHtml = '';
+                const currentGraphFile = document.getElementById('graph-selector').value;
+
+                for (const [fichier, stats] of Object.entries(hdfs)) {
+                    let etatText = stats.forced_state === 'HOT' ? '🔥 Buzz Auto' : (stats.forced_state === 'COLD' ? '❄️ Gel Auto' : '⚖️ Normal');
+                    let badgeClass = stats.forced_state === 'HOT' ? 'hot-bg' : (stats.forced_state === 'COLD' ? 'cold-bg' : 'normal-bg');
+
+                    controlsHtml += `
+                        <div class="file-row">
+                            <div class="file-info">
+                                <strong>${fichier}</strong>
+                                <small>${stats.acces_actuel} req/s | Rép: ${stats.facteur_replication}</small>
+                            </div>
+                            <span class="badge ${badgeClass}">${etatText}</span>
+                        </div>`;
+                    
+                    selectorHtml += `<option value="${fichier}" ${fichier === currentGraphFile ? 'selected' : ''}>${fichier}</option>`;
+                }
+                document.getElementById('controls-container').innerHTML = controlsHtml;
+                if(document.getElementById('graph-selector').innerHTML === '' || document.getElementById('graph-selector').options.length !== Object.keys(hdfs).length) {
+                    document.getElementById('graph-selector').innerHTML = selectorHtml;
+                }
+
+                let nodesHtml = '';
+                for(let i=1; i<=numNodes; i++) {
+                    let files = '';
+                    let idx = 0;
+                    for (const [f, s] of Object.entries(hdfs)) {
+                        let maxCopies = Math.min(s.facteur_replication, numNodes);
+                        if ((i + idx * 3) % numNodes < maxCopies) {
+                            files += `<span class="file-tag">${f}</span>`;
+                        }
+                        idx++;
+                    }
+                    nodesHtml += `<div class="node-box"><b>DataNode ${i}</b>${files}</div>`;
+                }
+                document.getElementById('datanodes-grid').innerHTML = nodesHtml;
+
+                const target = document.getElementById('graph-selector').value || Object.keys(hdfs)[0];
+                if (hdfs[target]) {
+                    const now = new Date().toLocaleTimeString('fr-FR');
+                    trafficChart.data.labels.push(now);
+                    trafficChart.data.datasets[0].data.push(hdfs[target].acces_actuel);
+                    trafficChart.data.datasets[1].data.push(hdfs[target].facteur_replication);
+                    if(trafficChart.data.labels.length > 10) { 
+                        trafficChart.data.labels.shift(); 
+                        trafficChart.data.datasets[0].data.shift(); 
+                        trafficChart.data.datasets[1].data.shift(); 
+                    }
+                    trafficChart.update();
+                }
+            });
+        }
+        setInterval(updateDashboard, 1500);
+        updateDashboard();
+    </script>
+</body>
+</html>

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optimisation Dynamique de la Réplication HDFS</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --card-bg: #161b22;
+            --text-color: #c9d1d9;
+            --accent-color: #58a6ff;
+            --danger-color: #f85149;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        header {
+            margin-bottom: 30px;
+        }
+        h1 {
+            color: var(--accent-color);
+            margin: 0 0 5px 0;
+        }
+        .subtitle {
+            font-size: 0.9em;
+            color: #8b949e;
+        }
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 8px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .card-title {
+            font-size: 1.1em;
+            text-transform: uppercase;
+            color: #8b949e;
+            margin-bottom: 20px;
+            letter-spacing: 1px;
+        }
+        .kpi-container {
+            display: flex;
+            gap: 40px;
+            margin-bottom: 30px;
+        }
+        .kpi-box {
+            text-align: center;
+        }
+        .kpi-value {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #ffffff;
+        }
+        .kpi-label {
+            font-size: 0.85em;
+            text-transform: uppercase;
+            color: #8b949e;
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Optimisation Dynamique de la Réplication HDFS</h1>
+            <div class="subtitle">Architecture Event-Driven — Kafka Broker & Agents Autonomes</div>
+        </header>
+
+        <div class="card">
+            <div class="card-title">État du Cluster HDFS (Détection Dynamique)</div>
+            <div class="kpi-container">
+                <div class="kpi-box">
+                    <div id="kpi-blocs" class="kpi-value">0</div>
+                    <div class="kpi-label">Espace Utilisé (GB)</div>
+                </div>
+                <div class="kpi-box">
+                    <div id="kpi-capacite" class="kpi-value">0</div>
+                    <div class="kpi-label">Capacité Totale (GB)</div>
+                </div>
+                <div class="kpi-box">
+                    <div id="kpi-cycles" class="kpi-value">#0</div>
+                    <div class="kpi-label">Cycle d'écoute</div>
+                </div>
+            </div>
+
+            <div class="chart-container">
+                <canvas id="graphiqueDataNodes"></canvas>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        let chartInstance = null;
+
+        function initialiserGraphique(labels, donneesUtilise, donneesCapacite) {
+            const ctx = document.getElementById('graphiqueDataNodes').getContext('2d');
+            
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Espace Utilisé (GB)',
+                            data: donneesUtilise,
+                            backgroundColor: '#58a6ff',
+                            borderRadius: 6
+                        },
+                        {
+                            label: 'Capacité Totale (GB)',
+                            data: donneesCapacite,
+                            backgroundColor: '#30363d',
+                            borderRadius: 6
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#21262d' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        function majDonneesTempsReel() {
+            fetch('/api/donnees')
+                .then(reponse => reponse.json())
+                .then(data => {
+                    const actuel = data.actuel;
+                    const datanodes = actuel.cluster.datanodes || {};
+
+                    // استخراج اسماء النودات ديناميكيا
+                    const noeuds = Object.keys(datanodes);
+                    
+                    // جلب القيم من القاموس
+                    const utiliseList = noeuds.map(node => datanodes[node].utilise || 0);
+                    const capaciteList = noeuds.map(node => datanodes[node].capacite || 0);
+
+                    const totalUtilise = utiliseList.reduce((a, b) => a + b, 0);
+                    const totalCapacite = capaciteList.reduce((a, b) => a + b, 0);
+
+                    // تحديث الـ HTML الفوقي
+                    document.getElementById('kpi-blocs').innerText = totalUtilise.toFixed(1);
+                    document.getElementById('kpi-capacite').innerText = totalCapacite.toFixed(1);
+                    document.getElementById('kpi-cycles').innerText = '#' + actuel.cycle;
+
+                    // تحديث أو بناء المبيان حيوياً
+                    if (chartInstance === null) {
+                        initialiserGraphique(noeuds, utiliseList, capaciteList);
+                    } else {
+                        chartInstance.data.labels = noeuds;
+                        chartInstance.data.datasets[0].data = utiliseList;
+                        chartInstance.data.datasets[1].data = capaciteList;
+                        chartInstance.update();
+                    }
+                })
+                .catch(erreur => console.error("Erreur lors de la récupération de l'API :", erreur));
+        }
+
+        // تحديث المعلومات كل ثانية ونصف
+        setInterval(majDonneesTempsReel, 1500);
+        window.onload = majDonneesTempsReel;
+    </script>
+</body>
+</html>
